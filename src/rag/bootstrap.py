@@ -6,6 +6,7 @@ download -> ingest (embed into Chroma, ~$0.01) -> chunk viewer -> embedding view
 """
 
 import os
+import re
 import subprocess
 import sys
 
@@ -29,12 +30,27 @@ def index_ready() -> bool:
     return (config.PROCESSED_DIR / "chunks.jsonl").exists() and config.CHROMA_DIR.exists()
 
 
+class BuildError(RuntimeError):
+    """A required build step failed; the message carries the tail of its output (keys masked)."""
+
+
+def _tail(text: str, lines: int = 12) -> str:
+    text = re.sub(r"sk-[A-Za-z0-9_\-*]{6,}", "sk-***", text or "")   # never echo an API key
+    return "\n".join(text.strip().splitlines()[-lines:])
+
+
 def build(report=print) -> None:
     env = {**os.environ, "PYTHONPATH": str(config.ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")}
     for label, args in STEPS:
         report(label)
         # A failed download of one document is reported but not fatal; ingest skips missing files.
-        subprocess.run([sys.executable, *args], cwd=config.ROOT, env=env, check=label.startswith("Cleaning"))
+        required = label.startswith("Cleaning")
+        proc = subprocess.run([sys.executable, *args], cwd=config.ROOT, env=env,
+                              capture_output=True, text=True)
+        print(proc.stdout, end="")                         # keep the full output in the Cloud logs
+        print(proc.stderr, end="", file=sys.stderr)
+        if required and proc.returncode != 0:
+            raise BuildError(f"{label} failed (exit {proc.returncode}):\n{_tail(proc.stderr or proc.stdout)}")
 
 
 if __name__ == "__main__":

@@ -486,7 +486,12 @@ def ensure_index() -> bool:
             return True
         with st.status("First start: building the search index. This takes about 3 minutes, once.",
                        expanded=True) as s:
-            bootstrap.build(report=lambda step: s.write(f"• {step}…"))
+            try:
+                bootstrap.build(report=lambda step: s.write(f"• {step}…"))
+            except bootstrap.BuildError as e:
+                s.update(label="Building the search index failed", state="error", expanded=True)
+                st.code(str(e), language=None)             # the real cause, e.g. an invalid OPENAI_API_KEY
+                return False
             s.update(label="Index ready", state="complete", expanded=False)
     return bootstrap.index_ready()
 
